@@ -86,6 +86,18 @@ jobs:
 
           client = urllib.request.build_opener(NoRedirect())
 
+          def describe_denial(response):
+              payload = response.read(4096).decode('utf-8', errors='replace').lower()
+              markers = (
+                  'no refresh token is configured', 'invalid refresh token', 'missing bearer token',
+                  'cross-origin', 'forbidden', 'access denied', 'not allowed', 'blocked',
+                  'policy', 'authorization', 'authentication', 'invalid token', 'rate limit',
+                  'cloudflare', 'proxy', 'network', 'bot', 'challenge', 'ip address', 'country',
+              )
+              matches = [marker for marker in markers if marker in payload]
+              print('HTTP 403 markers:', ', '.join(matches) or 'none', flush=True)
+              print('Cloudflare request ID header present:', 'cf-ray' in response.headers, flush=True)
+
           def request(path, method):
               req = urllib.request.Request(
                   base + path, data=b'' if method == 'POST' else None,
@@ -107,6 +119,17 @@ jobs:
                           continue
                       response_type = exc.headers.get_content_type()
                       challenge = exc.headers.get('cf-mitigated') == 'challenge'
+                      if exc.code == 403:
+                          describe_denial(exc)
+                          for probe_path, probe_method in (('/api/refresh', 'GET'), ('/api/refresh?days=2', 'POST')):
+                              probe = urllib.request.Request(base + probe_path, method=probe_method)
+                              try:
+                                  with client.open(probe, timeout=10) as response:
+                                      print(f'Anonymous {probe_method} status: {response.status}', flush=True)
+                              except urllib.error.HTTPError as denial:
+                                  print(f'Anonymous {probe_method} status: {denial.code}', flush=True)
+                                  if denial.code == 403:
+                                      describe_denial(denial)
                       raise SystemExit(
                           f'Sites {method} {path} returned HTTP {exc.code} '
                           f'({response_type}, Cloudflare challenge: {challenge})'
