@@ -95,6 +95,7 @@ jobs:
                       'OAI-Sites-Authorization': 'Bearer ' + token,
                       'Authorization': 'Bearer ' + refresh_token,
                       'Accept': 'application/json',
+                      'User-Agent': 'VandyFoodRadar-GitHubActions/1.0 (+https://github.com/jingyu-ruan/vandy-food-radar)',
                   })
               for attempt in range(3):
                   try:
