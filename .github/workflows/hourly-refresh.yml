@@ -88,10 +88,9 @@ jobs:
 
           client = urllib.request.build_opener(NoRedirect())
 
-          def request(path, method):
+          def request(path):
               req = urllib.request.Request(
-                  base + path, data=b'' if method == 'POST' else None,
-                  method=method, headers={
+                  base + path, headers={
                       'OAI-Sites-Authorization': 'Bearer ' + token,
                       'Authorization': 'Bearer ' + refresh_token,
                       'Accept': 'application/json',
@@ -108,7 +107,7 @@ jobs:
                           delay = min(30, max(1, int(retry_after))) if retry_after.isdigit() else 15
                           time.sleep(delay)
                           continue
-                      raise SystemExit(f'Sites {method} {path} returned HTTP {exc.code}')
+                      raise SystemExit(f'Sites GET {path} returned HTTP {exc.code}')
                   except (urllib.error.URLError, TimeoutError):
                       if attempt < 2:
                           time.sleep(5)
@@ -116,7 +115,8 @@ jobs:
                       raise SystemExit('Sites request failed after bounded retries')
 
           before = datetime.datetime.now(ZoneInfo('America/Chicago')).date()
-          result = request(f'/api/refresh?days={days}', 'POST')
+          # The scheduler route requires the refresh bearer token for GET requests.
+          result = request(f'/cron/refresh?days={days}')
           after = datetime.datetime.now(ZoneInfo('America/Chicago')).date()
           target = datetime.date.fromisoformat(result.get('targetDate', ''))
           expected = [(target + datetime.timedelta(days=offset)).isoformat()
@@ -131,7 +131,7 @@ jobs:
           total = 0
           per_day = {row['targetDate']: row for row in result.get('perDay', [])}
           for date in expected:
-              feed = request('/api/events?date=' + urllib.parse.quote(date), 'GET')
+              feed = request('/api/events?date=' + urllib.parse.quote(date))
               events = feed.get('events', [])
               if not (feed.get('state') in ('ok', 'empty')
                       and feed.get('targetDate') == date
