@@ -66,6 +66,7 @@ jobs:
           import datetime
           import json
           import os
+          import re
           import time
           import urllib.error
           import urllib.parse
@@ -87,16 +88,27 @@ jobs:
           client = urllib.request.build_opener(NoRedirect())
 
           def describe_denial(response):
-              payload = response.read(4096).decode('utf-8', errors='replace').lower()
+              payload = response.read(4096).decode('utf-8', errors='replace')
               markers = (
                   'no refresh token is configured', 'invalid refresh token', 'missing bearer token',
                   'cross-origin', 'forbidden', 'access denied', 'not allowed', 'blocked',
                   'policy', 'authorization', 'authentication', 'invalid token', 'rate limit',
                   'cloudflare', 'proxy', 'network', 'bot', 'challenge', 'ip address', 'country',
               )
-              matches = [marker for marker in markers if marker in payload]
+              matches = [marker for marker in markers if marker in payload.lower()]
               print('HTTP 403 markers:', ', '.join(matches) or 'none', flush=True)
-              print('Cloudflare request ID header present:', 'cf-ray' in response.headers, flush=True)
+              ray = response.headers.get('cf-ray', '')
+              if re.fullmatch(r'[0-9a-f]{16,24}-[A-Z]{3}', ray):
+                  print('Cloudflare Ray ID:', ray, flush=True)
+              try:
+                  metadata = json.loads(payload)
+              except ValueError:
+                  return
+              if isinstance(metadata, dict):
+                  for key in ('error_code', 'error_name', 'error_category', 'code'):
+                      value = str(metadata.get(key, ''))
+                      if re.fullmatch(r'[0-9]{3,5}|[a-z]{2,16}(?:_[a-z]{2,16}){1,4}', value):
+                          print(f'HTTP denial {key}: {value}', flush=True)
 
           def request(path, method):
               req = urllib.request.Request(
@@ -121,7 +133,7 @@ jobs:
                       challenge = exc.headers.get('cf-mitigated') == 'challenge'
                       if exc.code == 403:
                           describe_denial(exc)
-                          for probe_path, probe_method in (('/api/refresh', 'GET'), ('/api/refresh?days=2', 'POST')):
+                          for probe_path, probe_method in (('/api/refresh', 'GET'), ('/cron/refresh?days=2', 'GET')):
                               probe = urllib.request.Request(base + probe_path, method=probe_method)
                               try:
                                   with client.open(probe, timeout=10) as response:
