@@ -59,7 +59,6 @@ jobs:
       - name: Refresh Sites and verify the persisted listing
         env:
           VFR_SITES_URL: https://vandy-food-radar.rjy020128.chatgpt.site
-          VFR_SITES_SERVICE_TOKEN: ${{ secrets.VFR_SITES_SERVICE_TOKEN }}
           VFR_REFRESH_TOKEN: ${{ secrets.VFR_REFRESH_TOKEN }}
           DAYS: ${{ steps.span.outputs.days }}
         run: |
@@ -74,11 +73,10 @@ jobs:
           from zoneinfo import ZoneInfo
 
           base = os.environ['VFR_SITES_URL'].rstrip('/')
-          token = os.environ['VFR_SITES_SERVICE_TOKEN']
           refresh_token = os.environ['VFR_REFRESH_TOKEN']
           days = int(os.environ['DAYS'])
-          if base != 'https://vandy-food-radar.rjy020128.chatgpt.site' or not token or not refresh_token:
-              raise SystemExit('Sites URL or service credential is missing or invalid')
+          if base != 'https://vandy-food-radar.rjy020128.chatgpt.site' or not refresh_token:
+              raise SystemExit('Sites URL or refresh credential is missing or invalid')
           if days not in (2, 7, 14):
               raise SystemExit('Unsupported refresh day span')
 
@@ -92,7 +90,6 @@ jobs:
               req = urllib.request.Request(
                   base + path, data=b'' if method == 'POST' else None,
                   method=method, headers={
-                      'OAI-Sites-Authorization': 'Bearer ' + token,
                       'Authorization': 'Bearer ' + refresh_token,
                       'Accept': 'application/json',
                   })
@@ -108,7 +105,12 @@ jobs:
                           delay = min(30, max(1, int(retry_after))) if retry_after.isdigit() else 15
                           time.sleep(delay)
                           continue
-                      raise SystemExit(f'Sites {method} {path} returned HTTP {exc.code}')
+                      response_type = exc.headers.get_content_type()
+                      challenge = exc.headers.get('cf-mitigated') == 'challenge'
+                      raise SystemExit(
+                          f'Sites {method} {path} returned HTTP {exc.code} '
+                          f'({response_type}, Cloudflare challenge: {challenge})'
+                      )
                   except (urllib.error.URLError, TimeoutError):
                       if attempt < 2:
                           time.sleep(5)
